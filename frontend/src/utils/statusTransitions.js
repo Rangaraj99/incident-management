@@ -13,3 +13,16 @@ export const ALLOWED_TRANSITIONS = {
 export function getAllowedNextStatuses(currentStatus) {
   return ALLOWED_TRANSITIONS[currentStatus] || [];
 }
+
+// Human-facing verbs for each transition, matching how incident tools
+// (Jira, Linear, GitHub Issues) label state-changing actions rather than
+// exposing the raw enum value as the button text.
+const TRANSITION_LABELS = {
+  open: { in_progress: 'Start Progress', closed: 'Close Incident' },
+  in_progress: { resolved: 'Mark Resolved', open: 'Move Back to Open' },
+  resolved: { closed: 'Close Incident', in_progress: 'Reopen' },
+};
+
+export function getTransitionLabel(from, to) {
+  return TRANSITION_LABELS[from]?.[to] || `Move to ${to.replace('_', ' ')}`;
+}

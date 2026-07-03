@@ -26,7 +26,11 @@ test('create incident, filter narrows it, update status, and it persists after r
   await page.getByRole('link', { name: uniqueTitle }).click();
 
   await expect(page.getByRole('heading', { level: 2, name: uniqueTitle })).toBeVisible();
-  await page.getByLabel('Update status').selectOption('in_progress');
+  await page.getByRole('button', { name: 'Start Progress' }).click();
+  const confirmDialog = page.getByRole('alertdialog');
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Start Progress' }).click();
+  await expect(confirmDialog).not.toBeVisible();
   await expect(page.getByText('In Progress').first()).toBeVisible();
 
   await page.reload();

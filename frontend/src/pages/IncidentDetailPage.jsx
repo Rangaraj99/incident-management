@@ -3,12 +3,12 @@ import StatusBadge from '../components/StatusBadge';
 import SeverityBadge from '../components/SeverityBadge';
 import AsyncState from '../components/AsyncState';
 import AiInsightsBox from '../components/AiInsightsBox';
+import StatusActions from '../components/StatusActions';
 import { useIncident } from '../hooks/useIncident';
 import { useUpdateStatus } from '../hooks/useUpdateStatus';
 import { useUpdateSeverity } from '../hooks/useUpdateSeverity';
 import { useAiInsights } from '../hooks/useAiInsights';
 import { useFocusHeading } from '../hooks/useFocusHeading';
-import { getAllowedNextStatuses } from '../utils/statusTransitions';
 import { formatDateTime } from '../utils/formatDate';
 
 export default function IncidentDetailPage() {
@@ -43,20 +43,12 @@ export default function IncidentDetailPage() {
                 <dd>{formatDateTime(incident.updated_at)}</dd>
               </dl>
 
-              <div className="field">
-                <label htmlFor="status-select">Update status</label>
-                <select
-                  id="status-select"
-                  value={incident.status}
-                  onChange={(e) => updateStatus.mutate(e.target.value)}
-                  disabled={updateStatus.isPending}
-                >
-                  <option value={incident.status}>{incident.status.replace('_', ' ')} (current)</option>
-                  {getAllowedNextStatuses(incident.status).map((s) => (
-                    <option key={s} value={s}>{s.replace('_', ' ')}</option>
-                  ))}
-                </select>
-              </div>
+              <h3>Status</h3>
+              <StatusActions
+                currentStatus={incident.status}
+                isPending={updateStatus.isPending}
+                onTransition={(status) => updateStatus.mutateAsync(status).catch(() => {})}
+              />
 
               {updateStatus.isError && (
                 <p role="alert">
