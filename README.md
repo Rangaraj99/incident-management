@@ -22,8 +22,9 @@ docker compose up --build
 
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:4000/api
-- AI insights work only if you export `ANTHROPIC_API_KEY` in your shell before running
-  compose (`export ANTHROPIC_API_KEY=sk-...`) — everything else works without it.
+- AI insights work only if you export an API key for the provider you want before
+  running compose, e.g. `export ANTHROPIC_API_KEY=sk-ant-...` (default provider) or
+  `export AI_PROVIDER=openai OPENAI_API_KEY=sk-...` — everything else works without it.
 
 ### Option B — Run locally with Node
 
@@ -57,9 +58,12 @@ Open http://localhost:5173. The SQLite database file is created automatically at
 | `DB_PATH` | `./data/incidents.db` | SQLite file path, relative to `backend/` |
 | `CORS_ORIGIN` | `http://localhost:5173` | Comma-separated allowlist |
 | `LOG_LEVEL` | `info` | pino level |
-| `ANTHROPIC_API_KEY` | *(unset)* | Optional. Without it, AI insights returns 503 instead of crashing |
+| `AI_PROVIDER` | `anthropic` | `anthropic` \| `openai` — which LLM backs the AI insights endpoint |
+| `AI_TIMEOUT_MS` | `8000` | Hard timeout on the LLM call, regardless of provider |
+| `ANTHROPIC_API_KEY` | *(unset)* | Required only when `AI_PROVIDER=anthropic`. Without it, AI insights returns 503 instead of crashing |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5` | Model id passed to the Anthropic Messages API |
-| `AI_TIMEOUT_MS` | `8000` | Hard timeout on the LLM call |
+| `OPENAI_API_KEY` | *(unset)* | Required only when `AI_PROVIDER=openai` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Model id passed to the OpenAI Chat Completions API |
 
 All variables are validated with zod at boot (`src/config.js`) — the process exits
 immediately with a clear error if something required is malformed, rather than starting
@@ -165,18 +169,25 @@ incident-management/
 
 ## AI insights feature
 
-`POST /api/incidents/:id/ai-insights` calls Claude (Anthropic Messages API) with the
-incident's title/description and asks for strict JSON: `{ summary, suggestedSeverity,
-possibleRootCause }`.
+`POST /api/incidents/:id/ai-insights` calls an LLM with the incident's title/description
+and asks for strict JSON: `{ summary, suggestedSeverity, possibleRootCause }`.
+
+**Both Anthropic (Claude) and OpenAI (ChatGPT) are supported** — set `AI_PROVIDER=anthropic`
+or `AI_PROVIDER=openai` in `backend/.env` and provide the matching key
+(`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). Only the active provider's key is required;
+the other can stay blank.
 
 Isolation guarantees:
 - A missing API key, network failure, timeout, or malformed/off-schema LLM response all
   normalize to a single `AiUnavailableError` (`503`) — none of them can crash the process
   or affect any other endpoint (`backend/src/ai/insightsService.js`).
-- The HTTP call has a hard timeout (`AI_TIMEOUT_MS`, default 8s) via `AbortController`.
-- The provider call is a single injectable function (`callAnthropic`); swapping to
-  another LLM vendor means writing one new file with the same signature and pointing
-  `insightsService.js` at it — no other code changes.
+- The HTTP call has a hard timeout (`AI_TIMEOUT_MS`, default 8s) via `AbortController`,
+  enforced identically for both providers.
+- Each provider is a single function with the same signature
+  (`callAnthropic`/`callOpenAI` in `backend/src/ai/providers/`), registered in one map
+  in `insightsService.js`. Adding a third provider (Gemini, a local model, etc.) means
+  writing one new file with that signature and adding one line to the map — no other
+  code changes, and `AI_PROVIDER` picks it up immediately.
 - The frontend never applies the suggested severity automatically. It's shown in a
   clearly labeled "AI Suggestions" box with an explicit "Accept suggestion" button that
   calls `PATCH /incidents/:id/severity` only when the user clicks it.

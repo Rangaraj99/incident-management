@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const { AppError } = require('../errors/AppError');
 const { callAnthropic } = require('./providers/anthropicProvider');
+const { callOpenAI } = require('./providers/openaiProvider');
 const config = require('../config');
 const { logger } = require('../logger');
 
@@ -8,6 +9,22 @@ class AiUnavailableError extends AppError {
   constructor(message = 'AI insights are not available right now') {
     super(message, 503);
   }
+}
+
+// Adding a provider = one new module with the callAnthropic/callOpenAI
+// signature, registered here, selectable via AI_PROVIDER without touching
+// anything else in this file.
+const PROVIDER_CALLERS = { anthropic: callAnthropic, openai: callOpenAI };
+
+function getActiveProvider() {
+  const name = config.ai.provider;
+  const providerConfig = config.ai[name];
+  return {
+    name,
+    apiKey: providerConfig?.apiKey,
+    model: providerConfig?.model,
+    call: PROVIDER_CALLERS[name],
+  };
 }
 
 const insightsSchema = z.object({
@@ -39,18 +56,21 @@ function extractJson(text) {
 // Fully isolated: every failure mode (missing key, network error, timeout,
 // malformed JSON, schema mismatch) is caught here and normalized into
 // AiUnavailableError so a bad AI call can never crash the process or affect
-// core CRUD. `provider` is injectable for testing without real API calls.
-async function generateInsights(incident, provider = callAnthropic) {
-  if (!config.ai.apiKey) {
-    throw new AiUnavailableError('AI insights are not configured (missing ANTHROPIC_API_KEY)');
+// core CRUD. `providerOverride` is injectable for testing without real API calls.
+async function generateInsights(incident, providerOverride) {
+  const active = getActiveProvider();
+  const call = providerOverride || active.call;
+
+  if (!active.apiKey) {
+    throw new AiUnavailableError(`AI insights are not configured (missing API key for provider "${active.name}")`);
   }
 
   let rawText;
   try {
-    rawText = await provider({
+    rawText = await call({
       prompt: buildPrompt(incident),
-      apiKey: config.ai.apiKey,
-      model: config.ai.model,
+      apiKey: active.apiKey,
+      model: active.model,
       timeoutMs: config.ai.timeoutMs,
     });
   } catch (err) {

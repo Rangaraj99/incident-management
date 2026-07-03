@@ -9,9 +9,12 @@ services:
       DB_PATH: ./data/incidents.db
       CORS_ORIGIN: http://localhost:5173
       LOG_LEVEL: info
+      AI_PROVIDER: ${AI_PROVIDER:-anthropic}
+      AI_TIMEOUT_MS: 8000
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5}
-      AI_TIMEOUT_MS: 8000
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
     volumes:
       - incident-data:/app/data
     restart: unless-stopped
