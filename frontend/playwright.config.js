@@ -10,7 +10,7 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'retain-on-failure',
   },
-  reporter: [['list']],
+  reporter: [['list'], ['html', { open: 'never' }]],
   webServer: [
     {
       command: 'cd ../backend && npm run start:e2e',
