@@ -121,6 +121,26 @@ describe('incidents routes', () => {
     });
   });
 
+  describe('PATCH /api/incidents/:id/severity', () => {
+    test('accepts a new severity value', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).patch(`/api/incidents/${created.body.id}/severity`).send({ severity: 'critical' });
+      expect(res.status).toBe(200);
+      expect(res.body.severity).toBe('critical');
+    });
+
+    test('rejects an invalid severity value with 400', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).patch(`/api/incidents/${created.body.id}/severity`).send({ severity: 'extreme' });
+      expect(res.status).toBe(400);
+    });
+
+    test('returns 404 for a nonexistent incident', async () => {
+      const res = await request(ctx.app).patch('/api/incidents/99999/severity').send({ severity: 'low' });
+      expect(res.status).toBe(404);
+    });
+  });
+
   describe('POST /api/incidents/:id/ai-insights', () => {
     test('is isolated: a missing AI configuration returns 503 without crashing the server', async () => {
       const created = await request(ctx.app).post('/api/incidents').send(validPayload);

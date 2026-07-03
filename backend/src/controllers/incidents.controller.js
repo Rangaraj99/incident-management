@@ -1,6 +1,7 @@
 const {
   createIncidentSchema,
   updateStatusSchema,
+  updateSeveritySchema,
   listQuerySchema,
   idParamSchema,
 } = require('../validators/incidents.validator');
@@ -42,6 +43,13 @@ function createIncidentsController(service) {
     res.json(incident);
   }
 
+  function updateSeverity(req, res) {
+    const { id } = parseOrThrow(idParamSchema, req.params);
+    const { severity } = parseOrThrow(updateSeveritySchema, req.body);
+    const incident = service.updateSeverity(id, severity);
+    res.json(incident);
+  }
+
   async function getAiInsights(req, res) {
     const { id } = parseOrThrow(idParamSchema, req.params);
     const incident = service.getIncidentOrThrow(id);
@@ -49,7 +57,9 @@ function createIncidentsController(service) {
     res.json(insights);
   }
 
-  return { create, list, getOne, updateStatus, getAiInsights };
+  return {
+    create, list, getOne, updateStatus, updateSeverity, getAiInsights,
+  };
 }
 
 module.exports = { createIncidentsController };

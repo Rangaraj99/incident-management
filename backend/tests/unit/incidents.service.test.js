@@ -97,6 +97,30 @@ describe('incidents.service', () => {
     });
   });
 
+  describe('updateSeverity', () => {
+    test('updates severity and bumps updated_at', async () => {
+      const { service } = makeService();
+      const incident = service.createIncident(validPayload).incident;
+      await new Promise((r) => setTimeout(r, 5));
+
+      const updated = service.updateSeverity(incident.id, 'critical');
+      expect(updated.severity).toBe('critical');
+      expect(updated.updated_at).not.toBe(incident.updated_at);
+    });
+
+    test('setting severity to its current value is a no-op', () => {
+      const { service } = makeService();
+      const incident = service.createIncident(validPayload).incident;
+      const result = service.updateSeverity(incident.id, incident.severity);
+      expect(result.updated_at).toBe(incident.updated_at);
+    });
+
+    test('throws NotFoundError for a nonexistent incident', () => {
+      const { service } = makeService();
+      expect(() => service.updateSeverity(99999, 'low')).toThrow(NotFoundError);
+    });
+  });
+
   describe('updateStatus - state machine coverage', () => {
     const transitions = {
       open: { allowed: ['in_progress', 'closed'], disallowed: ['resolved'] },

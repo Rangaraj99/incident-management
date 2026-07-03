@@ -13,6 +13,10 @@ const updateStatusSchema = z.object({
   status: z.enum(STATUSES, { errorMap: () => ({ message: `Status must be one of: ${STATUSES.join(', ')}` }) }),
 });
 
+const updateSeveritySchema = z.object({
+  severity: z.enum(SEVERITIES, { errorMap: () => ({ message: `Severity must be one of: ${SEVERITIES.join(', ')}` }) }),
+});
+
 const listQuerySchema = z.object({
   severity: z.enum(SEVERITIES).optional(),
   status: z.enum(STATUSES).optional(),
@@ -29,6 +33,7 @@ module.exports = {
   STATUSES,
   createIncidentSchema,
   updateStatusSchema,
+  updateSeveritySchema,
   listQuerySchema,
   idParamSchema,
 };

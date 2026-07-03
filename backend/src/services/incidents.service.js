@@ -79,11 +79,25 @@ function createIncidentsService(db) {
     })();
   }
 
+  function updateSeverity(id, severity) {
+    return db.transaction(() => {
+      const incident = getIncidentOrThrow(id);
+      if (incident.severity === severity) {
+        return incident;
+      }
+      const now = new Date().toISOString();
+      db.prepare('UPDATE incidents SET severity = ?, updated_at = ? WHERE id = ?')
+        .run(severity, now, id);
+      return getIncidentById(id);
+    })();
+  }
+
   return {
     createIncident,
     listIncidents,
     getIncidentOrThrow,
     updateStatus,
+    updateSeverity,
   };
 }
 
