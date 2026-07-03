@@ -64,6 +64,8 @@ Open http://localhost:5173. The SQLite database file is created automatically at
 | `ANTHROPIC_MODEL` | `claude-sonnet-5` | Model id passed to the Anthropic Messages API |
 | `OPENAI_API_KEY` | *(unset)* | Required only when `AI_PROVIDER=openai` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model id passed to the OpenAI Chat Completions API |
+| `JWT_SECRET` | `dev-only-insecure-secret-change-me` | Signs auth tokens. The process refuses to start with the default value when `NODE_ENV=production` |
+| `JWT_EXPIRES_IN` | `7d` | Token lifetime (any [ms](https://github.com/vercel/ms) string) |
 
 All variables are validated with zod at boot (`src/config.js`) — the process exits
 immediately with a clear error if something required is malformed, rather than starting
@@ -75,20 +77,57 @@ in a broken state.
 |---|---|
 | `VITE_API_BASE` | `http://localhost:4000/api` |
 
+## Authentication & roles
+
+Every `/api/incidents*` route requires a logged-in user. Sign up or log in to get a JWT,
+then send it as `Authorization: Bearer <token>` on every request:
+
+```bash
+curl -X POST http://localhost:4000/api/auth/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada Lovelace","email":"ada@example.com","password":"password123"}'
+# => { "user": { "id": 1, "name": "...", "email": "...", "role": "admin" }, "token": "..." }
+
+curl http://localhost:4000/api/incidents -H 'Authorization: Bearer <token>'
+```
+
+Two roles: **`member`** (default — can create incidents and move status) and **`admin`**
+(also allowed to change severity via `PATCH /incidents/:id/severity`). The very first
+account ever created becomes `admin` automatically; everyone after that is a `member`.
+There's no user-management UI yet — promoting someone else to `admin` means updating the
+`users` table directly (see [Known limitations](#known-limitations--what-id-improve-with-more-time)).
+
+Tokens are stateless JWTs kept client-side (`localStorage`); logging out just discards the
+token — there's no server-side revocation/refresh-token flow.
+
 ## API reference
 
 Base URL: `/api`
 
+### Auth (`/api/auth`, all public)
+
 | Method | Path | Body | Success | Notes |
 |---|---|---|---|---|
-| `POST` | `/incidents` | `{ title, description, severity }` | `201` incident (or `200` if replayed) | Optional `Idempotency-Key` header; a repeat with the same key returns the original incident instead of creating a duplicate |
+| `POST` | `/auth/signup` | `{ name, email, password }` | `201 { user, token }` | `409` on duplicate email; first-ever signup gets `role: "admin"` |
+| `POST` | `/auth/login` | `{ email, password }` | `200 { user, token }` | `401` on unknown email or wrong password |
+| `POST` | `/auth/logout` | — | `204` | Stateless — nothing to invalidate server-side |
+| `GET` | `/auth/me` | — | `200` current user | Requires `Authorization: Bearer <token>`; `401` if missing/invalid/expired |
+
+### Incidents (`/api/incidents`, all require `Authorization: Bearer <token>`)
+
+| Method | Path | Body | Success | Notes |
+|---|---|---|---|---|
+| `POST` | `/incidents` | `{ title, description, severity }` | `201` incident (or `200` if replayed) | Optional `Idempotency-Key` header; a repeat with the same key returns the original incident instead of creating a duplicate. Stamps `created_by`/`updated_by` with the caller |
 | `GET` | `/incidents` | — | `200 { data, page, pageSize, total }` | Query: `severity`, `status`, `page` (default 1), `pageSize` (default 20, max 100) |
-| `GET` | `/incidents/:id` | — | `200` incident | `404` if not found |
+| `GET` | `/incidents/:id` | — | `200` incident | `404` if not found; includes `created_by_name`/`updated_by_name` |
 | `PATCH` | `/incidents/:id/status` | `{ status }` | `200` incident | `404` if not found, `409` if the transition is illegal (see state machine below) |
-| `GET` | `/incidents/:id/status-history` | — | `200` array of `{ id, from_status, to_status, changed_at }`, oldest first | `404` if not found; powers the "History" timeline on the incident detail page |
-| `PATCH` | `/incidents/:id/severity` | `{ severity }` | `200` incident | Manual reclassification (e.g. accepting an AI suggestion); no transition restrictions |
+| `GET` | `/incidents/:id/status-history` | — | `200` array of `{ id, from_status, to_status, changed_at, changed_by_name }`, oldest first | `404` if not found; powers the "History" timeline on the incident detail page |
+| `PATCH` | `/incidents/:id/severity` | `{ severity }` | `200` incident | **Admin only** — `403` for members. Manual reclassification (e.g. accepting an AI suggestion); no transition restrictions |
 | `POST` | `/incidents/:id/ai-insights` | — | `200 { summary, suggestedSeverity, possibleRootCause }` | `503` if AI is unconfigured/unavailable/times out; `404` if incident not found |
-| `GET` | `/health` | — | `200 { status, db }` | Checks DB connectivity |
+
+| Method | Path | Success | Notes |
+|---|---|---|---|
+| `GET` | `/health` | `200 { status, db }` | Checks DB connectivity; public, no auth required |
 
 All error responses share one shape: `{ "error": { "message": "...", "details": ... } }`.
 
@@ -114,12 +153,14 @@ value is a no-op that returns `200` without changing `updated_at`.
 ### Rate limiting
 
 Write endpoints (`POST`/`PATCH`, including AI insights) are limited to 30 requests per
-minute per IP, returning `429` beyond that.
+minute per IP, returning `429` beyond that. `POST /auth/signup` and `POST /auth/login` have
+their own stricter limit (10 requests per 5 minutes per IP) to blunt credential stuffing
+and signup spam.
 
 ## Running tests
 
 ```bash
-# Backend: 83 unit + integration tests (Jest + Supertest, temp/in-memory SQLite)
+# Backend: 110 unit + integration tests (Jest + Supertest, temp/in-memory SQLite)
 cd backend
 npm test
 
@@ -145,22 +186,23 @@ incident-management/
 │   ├── src/
 │   │   ├── config.js          # zod env validation, fail-fast boot
 │   │   ├── db/                # connection + migration runner
-│   │   ├── errors/            # NotFoundError, ValidationError, ConflictError
+│   │   ├── errors/            # NotFoundError, ValidationError, ConflictError, Unauthorized/Forbidden
 │   │   ├── domain/            # status state machine
-│   │   ├── validators/        # zod request schemas
-│   │   ├── services/          # business logic, transactions, pagination
+│   │   ├── validators/        # zod request schemas (incidents + auth)
+│   │   ├── services/          # business logic, transactions, pagination, auth (bcrypt + JWT)
 │   │   ├── controllers/       # thin HTTP glue, no business logic
 │   │   ├── routes/
-│   │   ├── middleware/        # error handler, rate limiter, asyncHandler
+│   │   ├── middleware/        # error handler, rate limiter, asyncHandler, requireAuth/requireAdmin
 │   │   ├── ai/                # isolated AI insights (provider-swappable)
 │   │   └── app.js
 │   └── tests/{unit,integration}/
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                # axios client
+│   │   ├── api/                # axios client (attaches the bearer token), incidents + auth API
+│   │   ├── context/             # AuthContext (login/signup/logout, current user)
 │   │   ├── hooks/               # React Query wrappers (queries + mutations)
-│   │   ├── components/          # small, single-responsibility
-│   │   ├── pages/
+│   │   ├── components/          # small, single-responsibility (incl. ProtectedRoute)
+│   │   ├── pages/                # incl. LoginPage / SignupPage
 │   │   ├── utils/
 │   │   └── styles/               # Orpheus brand theme tokens
 │   ├── tests/                   # Vitest + Testing Library
@@ -191,38 +233,5 @@ Isolation guarantees:
   code changes, and `AI_PROVIDER` picks it up immediately.
 - The frontend never applies the suggested severity automatically. It's shown in a
   clearly labeled "AI Suggestions" box with an explicit "Accept suggestion" button that
-  calls `PATCH /incidents/:id/severity` only when the user clicks it.
-
-## Known limitations / what I'd improve with more time
-
-- **No auth.** Anyone who can reach the API can read/write all incidents. A real
-  deployment needs at minimum an API key or session auth in front of write endpoints.
-- **Status history has no "who."** Every status transition is recorded (`incident_status_history`,
-  exposed via `GET /incidents/:id/status-history` and rendered as a timeline on the incident
-  detail page), but there's no `actor` column — the app has no auth, so there's no real user
-  to attribute a change to. Severity changes still overwrite in place with no history.
-  Wiring up even a minimal auth layer would let this become a full audit trail.
-- **JavaScript, not TypeScript.** Chose plain JS + zod-at-the-boundary over a full TS
-  migration to keep the file count and review surface manageable for this build. The
-  zod schemas are already the natural seed for generated types if this becomes TS later.
-- **No OpenAPI/Swagger spec.** The README table above is hand-maintained; if the API
-  surface grows, generate a spec from the zod schemas instead of hand-syncing docs.
-- **Idempotency keys never expire.** `idempotency_keys` has no TTL/cleanup job — fine at
-  this scale, would need pruning in a long-running production deployment.
-- **AI insights aren't cached.** Every click re-calls the LLM. Caching per
-  `(incident_id, updated_at)` would cut cost and latency for repeated clicks on an
-  unchanged incident.
-- **Single-instance rate limiting.** `express-rate-limit`'s default in-memory store
-  doesn't share state across multiple backend instances; a real multi-instance
-  deployment needs a shared store (Redis).
-- **SQLite, not a client-server database.** Fine for this scale and for the take-home
-  spirit of the project; a multi-instance production deployment would need Postgres
-  (the migration files are plain SQL and the service layer is already the only place
-  that talks to the DB, so the blast radius of that change is contained).
-- **Dev-only npm audit findings.** `npm audit` flags a moderate esbuild CVE that only
-  affects Vite's dev server (arbitrary origins can query it locally); it does not affect
-  the production build artifact. Left as-is rather than forcing a breaking Vite 8 upgrade
-  for this build; worth revisiting on the next dependency bump.
-- **No WebSocket/live updates.** Two people viewing the same incident won't see each
-  other's changes without a manual reload/refetch (React Query's `staleTime` will pick
-  it up on refocus/refetch, but there's no push).
+  calls `PATCH /incidents/:id/severity` only when the user clicks it — and only admins see
+  that button, since severity changes are admin-only (see [Authentication & roles](#authentication--roles)).

@@ -2,8 +2,14 @@ import { test, expect } from '@playwright/test';
 
 test('create incident, filter narrows it, update status, and it persists after reload', async ({ page }) => {
   const uniqueTitle = `E2E test incident ${Date.now()}`;
+  const uniqueEmail = `e2e+${Date.now()}@example.com`;
 
-  await page.goto('/');
+  await page.goto('/signup');
+  await page.getByRole('form', { name: 'Sign up' }).getByLabel('Name').fill('E2E Test User');
+  await page.getByRole('form', { name: 'Sign up' }).getByLabel('Email').fill(uniqueEmail);
+  await page.getByRole('form', { name: 'Sign up' }).getByLabel('Password').fill('password123');
+  await page.getByRole('button', { name: 'Sign up' }).click();
+
   await expect(page.getByRole('heading', { name: 'Incidents' })).toBeVisible();
 
   await page.getByRole('button', { name: 'New Incident' }).click();

@@ -14,6 +14,7 @@ export default function StatusHistoryTimeline({ history }) {
           <div className="status-history-step">
             <StatusBadge status={entry.to_status} />
             <span className="status-history-time">{formatDateTime(entry.changed_at)}</span>
+            {entry.changed_by_name && <span className="status-history-time">by {entry.changed_by_name}</span>}
           </div>
         </li>
       ))}

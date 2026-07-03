@@ -7,6 +7,14 @@ function makeService() {
   return { db, service: createIncidentsService(db) };
 }
 
+function makeUser(db) {
+  const result = db.prepare(`
+    INSERT INTO users (name, email, password_hash, role, created_at)
+    VALUES ('Test User', 'test-' || abs(random()) || '@example.com', 'hash', 'member', datetime('now'))
+  `).run();
+  return result.lastInsertRowid;
+}
+
 const validPayload = { title: 'Server down', description: 'Prod server returning 500s', severity: 'high' };
 
 describe('incidents.service', () => {
@@ -20,6 +28,16 @@ describe('incidents.service', () => {
       expect(incident.title).toBe(validPayload.title);
       expect(incident.created_at).toBe(incident.updated_at);
       expect(replayed).toBe(false);
+    });
+
+    test('stamps created_by/updated_by and the initial status history entry with the acting user', () => {
+      const { service, db } = makeService();
+      const userId = makeUser(db);
+      const { incident } = service.createIncident(validPayload, undefined, userId);
+
+      expect(incident.created_by).toBe(userId);
+      expect(incident.updated_by).toBe(userId);
+      expect(service.getStatusHistory(incident.id)[0].changed_by).toBe(userId);
     });
 
     test('replays the original incident when the same idempotency key is reused', () => {
@@ -119,6 +137,14 @@ describe('incidents.service', () => {
       const { service } = makeService();
       expect(() => service.updateSeverity(99999, 'low')).toThrow(NotFoundError);
     });
+
+    test('stamps updated_by with the acting user', () => {
+      const { service, db } = makeService();
+      const userId = makeUser(db);
+      const incident = service.createIncident(validPayload).incident;
+      const updated = service.updateSeverity(incident.id, 'critical', userId);
+      expect(updated.updated_by).toBe(userId);
+    });
   });
 
   describe('updateStatus - state machine coverage', () => {
@@ -169,6 +195,17 @@ describe('incidents.service', () => {
       const incident = service.createIncident(validPayload).incident;
       const result = service.updateStatus(incident.id, 'open');
       expect(result.status).toBe('open');
+    });
+
+    test('stamps updated_by and the status history entry with the acting user', () => {
+      const { service, db } = makeService();
+      const userId = makeUser(db);
+      const incident = service.createIncident(validPayload).incident;
+      const updated = service.updateStatus(incident.id, 'in_progress', userId);
+
+      expect(updated.updated_by).toBe(userId);
+      const history = service.getStatusHistory(incident.id);
+      expect(history[history.length - 1].changed_by).toBe(userId);
     });
 
     test('updated_at changes after a real transition but not on a no-op', async () => {

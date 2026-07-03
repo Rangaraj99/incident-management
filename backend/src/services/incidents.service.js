@@ -6,17 +6,23 @@ const DEFAULT_PAGE_SIZE = 20;
 
 function createIncidentsService(db) {
   function getIncidentById(id) {
-    return db.prepare('SELECT * FROM incidents WHERE id = ?').get(id);
+    return db.prepare(`
+      SELECT i.*, cu.name AS created_by_name, uu.name AS updated_by_name
+      FROM incidents i
+      LEFT JOIN users cu ON cu.id = i.created_by
+      LEFT JOIN users uu ON uu.id = i.updated_by
+      WHERE i.id = ?
+    `).get(id);
   }
 
-  function recordStatusHistory(incidentId, fromStatus, toStatus, changedAt) {
+  function recordStatusHistory(incidentId, fromStatus, toStatus, changedAt, changedBy) {
     db.prepare(`
-      INSERT INTO incident_status_history (incident_id, from_status, to_status, changed_at)
-      VALUES (?, ?, ?, ?)
-    `).run(incidentId, fromStatus, toStatus, changedAt);
+      INSERT INTO incident_status_history (incident_id, from_status, to_status, changed_at, changed_by)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(incidentId, fromStatus, toStatus, changedAt, changedBy ?? null);
   }
 
-  function createIncident({ title, description, severity }, idempotencyKey) {
+  function createIncident({ title, description, severity }, idempotencyKey, userId) {
     return db.transaction(() => {
       if (idempotencyKey) {
         const existing = db.prepare('SELECT incident_id FROM idempotency_keys WHERE key = ?').get(idempotencyKey);
@@ -27,11 +33,11 @@ function createIncidentsService(db) {
 
       const now = new Date().toISOString();
       const result = db.prepare(`
-        INSERT INTO incidents (title, description, severity, status, created_at, updated_at)
-        VALUES (?, ?, ?, 'open', ?, ?)
-      `).run(title, description, severity, now, now);
+        INSERT INTO incidents (title, description, severity, status, created_at, updated_at, created_by, updated_by)
+        VALUES (?, ?, ?, 'open', ?, ?, ?, ?)
+      `).run(title, description, severity, now, now, userId ?? null, userId ?? null);
 
-      recordStatusHistory(result.lastInsertRowid, null, 'open', now);
+      recordStatusHistory(result.lastInsertRowid, null, 'open', now, userId);
 
       if (idempotencyKey) {
         db.prepare('INSERT INTO idempotency_keys (key, incident_id, created_at) VALUES (?, ?, ?)')
@@ -49,17 +55,20 @@ function createIncidentsService(db) {
 
     const filters = [];
     const params = [];
-    if (severity) { filters.push('severity = ?'); params.push(severity); }
-    if (status) { filters.push('status = ?'); params.push(status); }
+    if (severity) { filters.push('i.severity = ?'); params.push(severity); }
+    if (status) { filters.push('i.status = ?'); params.push(status); }
     const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
 
     const rows = db.prepare(`
-      SELECT * FROM incidents ${whereClause}
-      ORDER BY created_at DESC, id DESC
+      SELECT i.*, cu.name AS created_by_name
+      FROM incidents i
+      LEFT JOIN users cu ON cu.id = i.created_by
+      ${whereClause}
+      ORDER BY i.created_at DESC, i.id DESC
       LIMIT ? OFFSET ?
     `).all(...params, safePageSize, offset);
 
-    const { total } = db.prepare(`SELECT COUNT(*) as total FROM incidents ${whereClause}`).get(...params);
+    const { total } = db.prepare(`SELECT COUNT(*) as total FROM incidents i ${whereClause}`).get(...params);
 
     return { data: rows, page: safePage, pageSize: safePageSize, total };
   }
@@ -72,7 +81,7 @@ function createIncidentsService(db) {
     return incident;
   }
 
-  function updateStatus(id, nextStatus) {
+  function updateStatus(id, nextStatus, userId) {
     return db.transaction(() => {
       const incident = getIncidentOrThrow(id);
       assertValidTransition(incident.status, nextStatus);
@@ -82,9 +91,9 @@ function createIncidentsService(db) {
       }
 
       const now = new Date().toISOString();
-      db.prepare('UPDATE incidents SET status = ?, updated_at = ? WHERE id = ?')
-        .run(nextStatus, now, id);
-      recordStatusHistory(id, incident.status, nextStatus, now);
+      db.prepare('UPDATE incidents SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+        .run(nextStatus, now, userId ?? null, id);
+      recordStatusHistory(id, incident.status, nextStatus, now, userId);
       return getIncidentById(id);
     })();
   }
@@ -92,21 +101,23 @@ function createIncidentsService(db) {
   function getStatusHistory(id) {
     getIncidentOrThrow(id);
     return db.prepare(`
-      SELECT * FROM incident_status_history
-      WHERE incident_id = ?
-      ORDER BY changed_at ASC, id ASC
+      SELECT h.*, u.name AS changed_by_name
+      FROM incident_status_history h
+      LEFT JOIN users u ON u.id = h.changed_by
+      WHERE h.incident_id = ?
+      ORDER BY h.changed_at ASC, h.id ASC
     `).all(id);
   }
 
-  function updateSeverity(id, severity) {
+  function updateSeverity(id, severity, userId) {
     return db.transaction(() => {
       const incident = getIncidentOrThrow(id);
       if (incident.severity === severity) {
         return incident;
       }
       const now = new Date().toISOString();
-      db.prepare('UPDATE incidents SET severity = ?, updated_at = ? WHERE id = ?')
-        .run(severity, now, id);
+      db.prepare('UPDATE incidents SET severity = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+        .run(severity, now, userId ?? null, id);
       return getIncidentById(id);
     })();
   }

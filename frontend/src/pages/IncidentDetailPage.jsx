@@ -12,16 +12,18 @@ import { useUpdateSeverity } from '../hooks/useUpdateSeverity';
 import { useAiInsights } from '../hooks/useAiInsights';
 import { useFocusHeading } from '../hooks/useFocusHeading';
 import { formatDateTime } from '../utils/formatDate';
+import { useAuth } from '../context/AuthContext';
 
 export default function IncidentDetailPage() {
   const { id } = useParams();
   const headingRef = useFocusHeading();
+  const { user } = useAuth();
   const { data: incident, isLoading, isError, error } = useIncident(id);
   const statusHistory = useIncidentStatusHistory(id);
   const updateStatus = useUpdateStatus(id);
   const updateSeverity = useUpdateSeverity(id);
   const aiInsights = useAiInsights(id);
-console.log(aiInsights)
+
   return (
     <div>
       <p><Link to="/">&larr; Back to incidents</Link></p>
@@ -40,10 +42,12 @@ console.log(aiInsights)
               <p>{incident.description}</p>
 
               <dl>
+                <dt style={{ fontWeight: 600, color: 'var(--color-navy)' }}>Reported by</dt>
+                <dd>{incident.created_by_name || 'Unknown'}</dd>
                 <dt style={{ fontWeight: 600, color: 'var(--color-navy)' }}>Created</dt>
                 <dd>{formatDateTime(incident.created_at)}</dd>
                 <dt style={{ fontWeight: 600, color: 'var(--color-navy)' }}>Last updated</dt>
-                <dd>{formatDateTime(incident.updated_at)}</dd>
+                <dd>{formatDateTime(incident.updated_at)}{incident.updated_by_name ? ` by ${incident.updated_by_name}` : ''}</dd>
               </dl>
 
               <h3>Status</h3>
@@ -71,6 +75,7 @@ console.log(aiInsights)
               onGenerate={() => aiInsights.mutate()}
               onAcceptSeverity={(severity) => updateSeverity.mutate(severity)}
               currentSeverity={incident.severity}
+              canManageSeverity={user?.role === 'admin'}
             />
           </div>
         )}

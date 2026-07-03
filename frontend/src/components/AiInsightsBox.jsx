@@ -1,6 +1,8 @@
 import SeverityBadge from './SeverityBadge';
 
-export default function AiInsightsBox({ insights, isLoading, isError, error, onGenerate, onAcceptSeverity, currentSeverity }) {
+export default function AiInsightsBox({
+  insights, isLoading, isError, error, onGenerate, onAcceptSeverity, currentSeverity, canManageSeverity,
+}) {
   return (
     <section className="ai-insights-box" aria-labelledby="ai-insights-heading">
       <h3 id="ai-insights-heading" style={{ borderColor: 'var(--color-amber)', color: 'var(--color-navy)' }}>
@@ -27,10 +29,13 @@ export default function AiInsightsBox({ insights, isLoading, isError, error, onG
           <dt>Suggested severity</dt>
           <dd style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <SeverityBadge severity={insights.suggestedSeverity} />
-            {insights.suggestedSeverity !== currentSeverity && (
+            {insights.suggestedSeverity !== currentSeverity && canManageSeverity && (
               <button type="button" className="btn btn-accent" onClick={() => onAcceptSeverity(insights.suggestedSeverity)}>
                 Accept suggestion
               </button>
+            )}
+            {insights.suggestedSeverity !== currentSeverity && !canManageSeverity && (
+              <span style={{ fontSize: '0.8rem', color: 'var(--color-periwinkle)' }}>Only admins can change severity.</span>
             )}
           </dd>
 
