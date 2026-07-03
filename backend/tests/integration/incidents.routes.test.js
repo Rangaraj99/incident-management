@@ -1,0 +1,169 @@
+const request = require('supertest');
+const { buildTestApp } = require('../helpers/testApp');
+
+const validPayload = { title: 'Server down', description: 'Prod server returning 500s', severity: 'high' };
+
+describe('incidents routes', () => {
+  let ctx;
+
+  beforeEach(() => { ctx = buildTestApp(); });
+  afterEach(() => ctx.cleanup());
+
+  describe('POST /api/incidents', () => {
+    test('creates an incident and returns 201', async () => {
+      const res = await request(ctx.app).post('/api/incidents').send(validPayload);
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: 'open', title: validPayload.title });
+      expect(res.body.id).toBeGreaterThan(0);
+    });
+
+    test('rejects an invalid severity with 400 and field detail', async () => {
+      const res = await request(ctx.app).post('/api/incidents').send({ ...validPayload, severity: 'extreme' });
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toBeTruthy();
+    });
+
+    test('rejects a missing title with 400', async () => {
+      const res = await request(ctx.app).post('/api/incidents').send({ description: 'desc only', severity: 'low' });
+      expect(res.status).toBe(400);
+    });
+
+    test('replays the same incident when Idempotency-Key is repeated', async () => {
+      const first = await request(ctx.app).post('/api/incidents').set('Idempotency-Key', 'abc-123').send(validPayload);
+      const second = await request(ctx.app).post('/api/incidents').set('Idempotency-Key', 'abc-123').send({ ...validPayload, title: 'ignored' });
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(200);
+      expect(second.body.id).toBe(first.body.id);
+      expect(second.body.title).toBe(validPayload.title);
+    });
+  });
+
+  describe('GET /api/incidents', () => {
+    test('filters by severity and status independently and combined', async () => {
+      const a = await request(ctx.app).post('/api/incidents').send({ ...validPayload, severity: 'critical' });
+      await request(ctx.app).post('/api/incidents').send({ ...validPayload, severity: 'low' });
+      await request(ctx.app).patch(`/api/incidents/${a.body.id}/status`).send({ status: 'in_progress' });
+
+      const bySeverity = await request(ctx.app).get('/api/incidents?severity=critical');
+      expect(bySeverity.body.data).toHaveLength(1);
+
+      const byStatus = await request(ctx.app).get('/api/incidents?status=open');
+      expect(byStatus.body.data).toHaveLength(1);
+
+      const combined = await request(ctx.app).get('/api/incidents?severity=critical&status=in_progress');
+      expect(combined.body.data).toHaveLength(1);
+    });
+
+    test('rejects an unknown severity filter with 400 instead of ignoring it', async () => {
+      const res = await request(ctx.app).get('/api/incidents?severity=nonsense');
+      expect(res.status).toBe(400);
+    });
+
+    test('paginates and a page beyond available data returns an empty array with correct total', async () => {
+      for (let i = 0; i < 12; i += 1) {
+        await request(ctx.app).post('/api/incidents').send(validPayload);
+      }
+
+      const page1 = await request(ctx.app).get('/api/incidents?page=1&pageSize=5');
+      expect(page1.body.data).toHaveLength(5);
+      expect(page1.body.total).toBe(12);
+
+      const farPage = await request(ctx.app).get('/api/incidents?page=99&pageSize=5');
+      expect(farPage.status).toBe(200);
+      expect(farPage.body.data).toEqual([]);
+      expect(farPage.body.total).toBe(12);
+    });
+
+    test('caps pageSize at the max even if a larger value is requested', async () => {
+      const res = await request(ctx.app).get('/api/incidents?pageSize=500');
+      expect(res.status).toBe(400); // pageSize > 100 fails schema validation
+    });
+  });
+
+  describe('GET /api/incidents/:id', () => {
+    test('returns 404 for a nonexistent incident', async () => {
+      const res = await request(ctx.app).get('/api/incidents/99999');
+      expect(res.status).toBe(404);
+    });
+
+    test('returns the incident for a valid id', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).get(`/api/incidents/${created.body.id}`);
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe(created.body.id);
+    });
+  });
+
+  describe('PATCH /api/incidents/:id/status', () => {
+    test('applies an allowed transition', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).patch(`/api/incidents/${created.body.id}/status`).send({ status: 'in_progress' });
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('in_progress');
+    });
+
+    test('rejects an illegal transition with 409, not 200', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).patch(`/api/incidents/${created.body.id}/status`).send({ status: 'resolved' });
+      expect(res.status).toBe(409);
+    });
+
+    test('returns 404 for a nonexistent incident, not a crash', async () => {
+      const res = await request(ctx.app).patch('/api/incidents/99999/status').send({ status: 'open' });
+      expect(res.status).toBe(404);
+    });
+
+    test('rejects an invalid status value with 400', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).patch(`/api/incidents/${created.body.id}/status`).send({ status: 'archived' });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe('POST /api/incidents/:id/ai-insights', () => {
+    test('is isolated: a missing AI configuration returns 503 without crashing the server', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).post(`/api/incidents/${created.body.id}/ai-insights`);
+      expect(res.status).toBe(503);
+      expect(res.body.error.message).toMatch(/AI/i);
+
+      // core CRUD still works right after the failed AI call
+      const followUp = await request(ctx.app).get(`/api/incidents/${created.body.id}`);
+      expect(followUp.status).toBe(200);
+    });
+
+    test('returns 404 for a nonexistent incident before attempting an AI call', async () => {
+      const res = await request(ctx.app).post('/api/incidents/99999/ai-insights');
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe('rate limiting on write endpoints', () => {
+    test('returns 429 after exceeding the write limit', async () => {
+      const responses = [];
+      for (let i = 0; i < 31; i += 1) {
+        responses.push(await request(ctx.app).post('/api/incidents').send(validPayload));
+      }
+      const statuses = responses.map((r) => r.status);
+      expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+      expect(statuses[statuses.length - 1]).toBe(429);
+    }, 20000);
+
+    test('read endpoints are not subject to the write rate limit', async () => {
+      const responses = [];
+      for (let i = 0; i < 31; i += 1) {
+        responses.push(await request(ctx.app).get('/api/incidents'));
+      }
+      expect(responses.every((r) => r.status === 200)).toBe(true);
+    }, 20000);
+  });
+
+  describe('unknown routes', () => {
+    test('returns a structured 404, not an HTML error page', async () => {
+      const res = await request(ctx.app).get('/api/does-not-exist');
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBeTruthy();
+    });
+  });
+});

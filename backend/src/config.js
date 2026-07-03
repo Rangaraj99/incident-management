@@ -1,0 +1,42 @@
+const path = require('path');
+const dotenv = require('dotenv');
+const { z } = require('zod');
+
+dotenv.config();
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(4000),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DB_PATH: z.string().min(1).default('./data/incidents.db'),
+  CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5'),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  // eslint-disable-next-line no-console
+  console.error('Invalid environment configuration:');
+  // eslint-disable-next-line no-console
+  console.error(JSON.stringify(parsed.error.flatten().fieldErrors, null, 2));
+  process.exit(1);
+}
+
+const env = parsed.data;
+
+module.exports = {
+  port: env.PORT,
+  nodeEnv: env.NODE_ENV,
+  isTest: env.NODE_ENV === 'test',
+  dbPath: path.isAbsolute(env.DB_PATH) ? env.DB_PATH : path.resolve(__dirname, '..', env.DB_PATH),
+  corsOrigins: env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean),
+  logLevel: env.LOG_LEVEL,
+  ai: {
+    apiKey: env.ANTHROPIC_API_KEY || null,
+    model: env.ANTHROPIC_MODEL,
+    timeoutMs: env.AI_TIMEOUT_MS,
+  },
+};
