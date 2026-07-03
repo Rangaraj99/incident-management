@@ -1,5 +1,6 @@
 const path = require('path');
 const dotenv = require('dotenv');
+const pino = require('pino');
 const { z } = require('zod');
 
 dotenv.config();
@@ -18,10 +19,9 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  // eslint-disable-next-line no-console
-  console.error('Invalid environment configuration:');
-  // eslint-disable-next-line no-console
-  console.error(JSON.stringify(parsed.error.flatten().fieldErrors, null, 2));
+  // A standalone pino instance, not ./logger: that module depends on this
+  // one for its log level, so importing it here would be circular.
+  pino().fatal({ fieldErrors: parsed.error.flatten().fieldErrors }, 'Invalid environment configuration');
   process.exit(1);
 }
 
