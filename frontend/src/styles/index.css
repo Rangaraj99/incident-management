@@ -1,0 +1,84 @@
+@import './theme.css';
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-bottom: 1.5rem;
+}
+
+.filter-bar .field {
+  margin-bottom: 0;
+  min-width: 160px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr;
+  max-width: 560px;
+}
+
+.incident-detail-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .incident-detail-grid {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.ai-insights-box {
+  border-left: 4px solid var(--color-amber);
+  border-radius: 4px;
+  padding: 1rem;
+  background: var(--color-callout-bg);
+}
+
+.ai-insights-box dt {
+  font-weight: 700;
+  color: var(--color-navy);
+  margin-top: 0.6rem;
+}
+
+.ai-insights-box dd {
+  margin: 0.2rem 0 0 0;
+}
+
+.empty-state {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--color-periwinkle);
+  border: 1px dashed var(--color-border);
+  border-radius: 6px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--color-white);
+  color: var(--color-navy);
+  padding: 0.5rem 1rem;
+  z-index: 100;
+}
+
+.skip-link:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+}
+
+@media (max-width: 375px) {
+  .app-main {
+    padding: 0.75rem;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
