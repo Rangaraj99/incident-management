@@ -92,6 +92,41 @@
   margin-top: 1.25rem;
 }
 
+.status-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0 0 1.25rem 0;
+  padding: 0;
+}
+
+.status-history-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-history-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.status-history-arrow {
+  color: var(--color-amber);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.status-history-time {
+  font-size: 0.72rem;
+  color: var(--color-periwinkle);
+  white-space: nowrap;
+}
+
 .empty-state {
   padding: 2rem 1rem;
   text-align: center;

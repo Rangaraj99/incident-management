@@ -121,6 +121,29 @@ describe('incidents routes', () => {
     });
   });
 
+  describe('GET /api/incidents/:id/status-history', () => {
+    test('returns the creation entry for a freshly created incident', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      const res = await request(ctx.app).get(`/api/incidents/${created.body.id}/status-history`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject([{ from_status: null, to_status: 'open' }]);
+    });
+
+    test('reflects each subsequent status transition in order', async () => {
+      const created = await request(ctx.app).post('/api/incidents').send(validPayload);
+      await request(ctx.app).patch(`/api/incidents/${created.body.id}/status`).send({ status: 'in_progress' });
+      await request(ctx.app).patch(`/api/incidents/${created.body.id}/status`).send({ status: 'resolved' });
+
+      const res = await request(ctx.app).get(`/api/incidents/${created.body.id}/status-history`);
+      expect(res.body.map((h) => h.to_status)).toEqual(['open', 'in_progress', 'resolved']);
+    });
+
+    test('returns 404 for a nonexistent incident', async () => {
+      const res = await request(ctx.app).get('/api/incidents/99999/status-history');
+      expect(res.status).toBe(404);
+    });
+  });
+
   describe('PATCH /api/incidents/:id/severity', () => {
     test('accepts a new severity value', async () => {
       const created = await request(ctx.app).post('/api/incidents').send(validPayload);

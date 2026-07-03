@@ -43,6 +43,12 @@ function createIncidentsController(service) {
     res.json(incident);
   }
 
+  function getStatusHistory(req, res) {
+    const { id } = parseOrThrow(idParamSchema, req.params);
+    const history = service.getStatusHistory(id);
+    res.json(history);
+  }
+
   function updateSeverity(req, res) {
     const { id } = parseOrThrow(idParamSchema, req.params);
     const { severity } = parseOrThrow(updateSeveritySchema, req.body);
@@ -58,7 +64,7 @@ function createIncidentsController(service) {
   }
 
   return {
-    create, list, getOne, updateStatus, updateSeverity, getAiInsights,
+    create, list, getOne, updateStatus, getStatusHistory, updateSeverity, getAiInsights,
   };
 }
 

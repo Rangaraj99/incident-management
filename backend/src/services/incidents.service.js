@@ -9,6 +9,13 @@ function createIncidentsService(db) {
     return db.prepare('SELECT * FROM incidents WHERE id = ?').get(id);
   }
 
+  function recordStatusHistory(incidentId, fromStatus, toStatus, changedAt) {
+    db.prepare(`
+      INSERT INTO incident_status_history (incident_id, from_status, to_status, changed_at)
+      VALUES (?, ?, ?, ?)
+    `).run(incidentId, fromStatus, toStatus, changedAt);
+  }
+
   function createIncident({ title, description, severity }, idempotencyKey) {
     return db.transaction(() => {
       if (idempotencyKey) {
@@ -23,6 +30,8 @@ function createIncidentsService(db) {
         INSERT INTO incidents (title, description, severity, status, created_at, updated_at)
         VALUES (?, ?, ?, 'open', ?, ?)
       `).run(title, description, severity, now, now);
+
+      recordStatusHistory(result.lastInsertRowid, null, 'open', now);
 
       if (idempotencyKey) {
         db.prepare('INSERT INTO idempotency_keys (key, incident_id, created_at) VALUES (?, ?, ?)')
@@ -75,8 +84,18 @@ function createIncidentsService(db) {
       const now = new Date().toISOString();
       db.prepare('UPDATE incidents SET status = ?, updated_at = ? WHERE id = ?')
         .run(nextStatus, now, id);
+      recordStatusHistory(id, incident.status, nextStatus, now);
       return getIncidentById(id);
     })();
+  }
+
+  function getStatusHistory(id) {
+    getIncidentOrThrow(id);
+    return db.prepare(`
+      SELECT * FROM incident_status_history
+      WHERE incident_id = ?
+      ORDER BY changed_at ASC, id ASC
+    `).all(id);
   }
 
   function updateSeverity(id, severity) {
@@ -97,6 +116,7 @@ function createIncidentsService(db) {
     listIncidents,
     getIncidentOrThrow,
     updateStatus,
+    getStatusHistory,
     updateSeverity,
   };
 }

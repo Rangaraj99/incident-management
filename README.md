@@ -85,6 +85,7 @@ Base URL: `/api`
 | `GET` | `/incidents` | — | `200 { data, page, pageSize, total }` | Query: `severity`, `status`, `page` (default 1), `pageSize` (default 20, max 100) |
 | `GET` | `/incidents/:id` | — | `200` incident | `404` if not found |
 | `PATCH` | `/incidents/:id/status` | `{ status }` | `200` incident | `404` if not found, `409` if the transition is illegal (see state machine below) |
+| `GET` | `/incidents/:id/status-history` | — | `200` array of `{ id, from_status, to_status, changed_at }`, oldest first | `404` if not found; powers the "History" timeline on the incident detail page |
 | `PATCH` | `/incidents/:id/severity` | `{ severity }` | `200` incident | Manual reclassification (e.g. accepting an AI suggestion); no transition restrictions |
 | `POST` | `/incidents/:id/ai-insights` | — | `200 { summary, suggestedSeverity, possibleRootCause }` | `503` if AI is unconfigured/unavailable/times out; `404` if incident not found |
 | `GET` | `/health` | — | `200 { status, db }` | Checks DB connectivity |
@@ -118,7 +119,7 @@ minute per IP, returning `429` beyond that.
 ## Running tests
 
 ```bash
-# Backend: 74 unit + integration tests (Jest + Supertest, temp/in-memory SQLite)
+# Backend: 83 unit + integration tests (Jest + Supertest, temp/in-memory SQLite)
 cd backend
 npm test
 
@@ -196,9 +197,11 @@ Isolation guarantees:
 
 - **No auth.** Anyone who can reach the API can read/write all incidents. A real
   deployment needs at minimum an API key or session auth in front of write endpoints.
-- **No audit trail.** Status/severity changes overwrite the row in place; there's no
-  `incident_events` table recording who changed what and when (Tier 3 item, skipped —
-  see the build skill's tiering). Losing that history is the main thing I'd fix next.
+- **Status history has no "who."** Every status transition is recorded (`incident_status_history`,
+  exposed via `GET /incidents/:id/status-history` and rendered as a timeline on the incident
+  detail page), but there's no `actor` column — the app has no auth, so there's no real user
+  to attribute a change to. Severity changes still overwrite in place with no history.
+  Wiring up even a minimal auth layer would let this become a full audit trail.
 - **JavaScript, not TypeScript.** Chose plain JS + zod-at-the-boundary over a full TS
   migration to keep the file count and review surface manageable for this build. The
   zod schemas are already the natural seed for generated types if this becomes TS later.

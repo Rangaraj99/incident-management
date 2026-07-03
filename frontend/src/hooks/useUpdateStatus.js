@@ -21,6 +21,7 @@ export function useUpdateStatus(id) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey });
       queryClient.invalidateQueries({ queryKey: ['incidents'] });
+      queryClient.invalidateQueries({ queryKey: ['incident-status-history', id] });
     },
   });
 }

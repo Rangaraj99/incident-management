@@ -4,7 +4,9 @@ import SeverityBadge from '../components/SeverityBadge';
 import AsyncState from '../components/AsyncState';
 import AiInsightsBox from '../components/AiInsightsBox';
 import StatusActions from '../components/StatusActions';
+import StatusHistoryTimeline from '../components/StatusHistoryTimeline';
 import { useIncident } from '../hooks/useIncident';
+import { useIncidentStatusHistory } from '../hooks/useIncidentStatusHistory';
 import { useUpdateStatus } from '../hooks/useUpdateStatus';
 import { useUpdateSeverity } from '../hooks/useUpdateSeverity';
 import { useAiInsights } from '../hooks/useAiInsights';
@@ -15,10 +17,11 @@ export default function IncidentDetailPage() {
   const { id } = useParams();
   const headingRef = useFocusHeading();
   const { data: incident, isLoading, isError, error } = useIncident(id);
+  const statusHistory = useIncidentStatusHistory(id);
   const updateStatus = useUpdateStatus(id);
   const updateSeverity = useUpdateSeverity(id);
   const aiInsights = useAiInsights(id);
-
+console.log(aiInsights)
   return (
     <div>
       <p><Link to="/">&larr; Back to incidents</Link></p>
@@ -55,6 +58,9 @@ export default function IncidentDetailPage() {
                   {updateStatus.error?.response?.data?.error?.message || 'Failed to update status.'}
                 </p>
               )}
+
+              <h3>History</h3>
+              <StatusHistoryTimeline history={statusHistory.data} />
             </section>
 
             <AiInsightsBox

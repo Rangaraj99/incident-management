@@ -183,4 +183,42 @@ describe('incidents.service', () => {
       expect(moved.updated_at).not.toBe(incident.updated_at);
     });
   });
+
+  describe('getStatusHistory', () => {
+    test('records the initial status on creation', () => {
+      const { service } = makeService();
+      const incident = service.createIncident(validPayload).incident;
+
+      const history = service.getStatusHistory(incident.id);
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ from_status: null, to_status: 'open' });
+    });
+
+    test('appends an entry for each real transition, in order', () => {
+      const { service } = makeService();
+      const incident = service.createIncident(validPayload).incident;
+      service.updateStatus(incident.id, 'in_progress');
+      service.updateStatus(incident.id, 'resolved');
+
+      const history = service.getStatusHistory(incident.id);
+      expect(history.map((h) => [h.from_status, h.to_status])).toEqual([
+        [null, 'open'],
+        ['open', 'in_progress'],
+        ['in_progress', 'resolved'],
+      ]);
+    });
+
+    test('does not add an entry when a status update is a no-op', () => {
+      const { service } = makeService();
+      const incident = service.createIncident(validPayload).incident;
+      service.updateStatus(incident.id, 'open');
+
+      expect(service.getStatusHistory(incident.id)).toHaveLength(1);
+    });
+
+    test('throws NotFoundError for a nonexistent incident', () => {
+      const { service } = makeService();
+      expect(() => service.getStatusHistory(99999)).toThrow(NotFoundError);
+    });
+  });
 });

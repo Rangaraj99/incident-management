@@ -10,6 +10,7 @@ function createIncidentsRouter(service, writeLimiter) {
   router.get('/', controller.list);
   router.get('/:id', controller.getOne);
   router.patch('/:id/status', writeLimiter, controller.updateStatus);
+  router.get('/:id/status-history', controller.getStatusHistory);
   router.patch('/:id/severity', writeLimiter, controller.updateSeverity);
   router.post('/:id/ai-insights', writeLimiter, asyncHandler(controller.getAiInsights));
 

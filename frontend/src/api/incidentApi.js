@@ -10,6 +10,10 @@ export const updateIncidentStatus = (id, status) => apiClient
   .patch(`/incidents/${id}/status`, { status })
   .then((r) => r.data);
 
+export const getIncidentStatusHistory = (id) => apiClient
+  .get(`/incidents/${id}/status-history`)
+  .then((r) => r.data);
+
 export const updateIncidentSeverity = (id, severity) => apiClient
   .patch(`/incidents/${id}/severity`, { severity })
   .then((r) => r.data);
